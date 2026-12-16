@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DuoClock</title>
+<style>
+  :root {
+    /* The wallpaper is shifted so its "peak line" (CONFIG.peak, as a share of the image height)
+       sits CONFIG.ridge down every screen; the clock sits just above that line.
+       These three values are set from CONFIG in the script below. */
+    --ridge: 41vh;
+    --img-h: calc(100vw * 2007 / 2853);
+    --bg-y: calc(var(--ridge) - 0.4071 * var(--img-h));
+    --overlap: 0.8vh;
+    /* Small lift of the clock block above the peak line. */
+    --lift: 2.81vh;
+    /* Digit geometry */
+    /* Clock size: digits about a quarter of the screen height. */
+    --k: 1.2786;
+    --fs0: 38vh;
+    --fs: calc(var(--fs0) * var(--k));
+    /* Height of the digits' visual centre above the bottom of the time box, in em. */
+    --kc: 0.349;
+    /* digits 20% shorter around their visual centre, width unchanged; colon dots stay round. */
+    --squash: 0.8;
+    --lh: 0.74;
+    --stretch: 62%;
+    --wdth: 42;
+    --sy: 1;
+    /* iPhone proportions. Horizontal scale on its own: each digit ~2.5x as tall as wide. */
+    /* Horizontal stretch of the whole clock; dots stay round. */
+    --sx: 1.1125;
+    /* Space between neighbouring digits (layout, before --sx; may be negative). */
+    --gap: calc(-1.02vh * var(--k));
+    /* Final, on-screen dot diameter (round). */
+    --dot: calc(2.83vh * var(--k));
+    --colon-pad: calc(0.9vh * var(--k)); /* a little more room so the dots never touch a wide 4 */
+    /* Gap between the date and the top of the digits. */
+    --date-gap: calc(1.4vh - (1 - var(--squash)) * var(--fs) * var(--kc));
+    /* Glass */
+    --fill-top: rgba(210, 228, 246, 0.93);
+    --fill-mid: rgba(236, 241, 244, 0.94);
+    --fill-bottom: rgba(255, 249, 236, 0.96);
+    --dot-top: rgba(214, 229, 243, 0.92);
+    --dot-bottom: rgba(240, 241, 238, 0.93);
+    --stroke-w: 0px;
+    --stroke: rgba(255, 255, 255, 0.85);
+    --rim-dark: rgba(75, 85, 100, 0.85);
+    --hi: rgba(255, 255, 255, 0.95);
+    --lo: rgba(150, 130, 105, 0.25);
+    --shadow: rgba(60, 45, 30, 0.22);
+    --date: #fff;
+    --rim: rgba(255, 255, 255, 0.55);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fill-top: rgba(170, 190, 220, 0.62);
+      --fill-mid: rgba(185, 198, 222, 0.58);
+      --fill-bottom: rgba(200, 205, 222, 0.55);
+      --dot-top: rgba(175, 193, 221, 0.60);
+      --dot-bottom: rgba(192, 202, 222, 0.57);
+      --stroke: rgba(220, 230, 255, 0.40);
+      --rim-dark: rgba(0, 0, 0, 0.45);
+      --hi: rgba(225, 235, 255, 0.45);
+      --lo: rgba(0, 0, 0, 0.20);
+      --shadow: rgba(0, 0, 0, 0.40);
+      --date: rgba(255, 255, 255, 0.92);
+      --rim: rgba(230, 238, 255, 0.35);
+    }
+  }
+  html, body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    cursor: default;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  body {
+    background: #c9b9a3 url("wallpaper/light.png") center var(--bg-y) / cover no-repeat;
+    font-family: "SF Pro Rounded", ui-rounded, -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    body { background: #1b1f2a url("wallpaper/dark.png") center var(--bg-y) / cover no-repeat; }
+  }
+  .stack {
+    position: absolute;
+    left: 0;
+    right: 0;
+    /* Bottom of the digits sits on the ridge, overlapping its hazy top a little, like the iPhone. */
+    bottom: calc(100vh - var(--ridge) - var(--overlap) + var(--lift) - (var(--fs) - var(--fs0)) * var(--kc));
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .date {
+    color: var(--date);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
+    font-size: 4vh;
+    font-weight: 600;
+    letter-spacing: 0.005em;
+    line-height: 1;
+    text-shadow: 0 0.1vh 0.6vh rgba(0, 0, 0, 0.16);
+    margin-bottom: var(--date-gap);
+  }
+  /* Tall, narrow, heavy glass digits. */
+  .time {
+    display: flex;
+    align-items: flex-end;
+    gap: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+    font-size: var(--fs);
+    /* lighter weight = thinner strokes, like the iPhone (stroke ~12% of digit height). */
+    font-weight: 400;
+    font-stretch: var(--stretch);
+    font-variation-settings: "wdth" var(--wdth);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--lh);
+    transform: scale(var(--sx), calc(var(--sy) * var(--squash)));
+    transform-origin: 50% calc(100% - var(--kc) * 1em);
+    /* no outer shadow at all; the glass bevel is drawn inside the digits by #soft. */
+  }
+  .time .d {
+    position: relative;
+    /* soften the digits' corners and stroke ends a little, like the iPhone (no extra shade). */
+    filter: url(#soft);
+    display: block;
+    line-height: 1;
+    /* full line box so the glyph is never clipped; negative margin keeps the tight layout */
+    margin: calc((var(--lh) - 1) * 0.5em) calc(var(--gap) / 2);
+    background: linear-gradient(to bottom, var(--fill-top), var(--fill-mid) 55%, var(--fill-bottom));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    -webkit-text-stroke: var(--stroke-w) var(--stroke);
+  }
+  /* Inner highlight: a copy of the digit, lit from the top edge, clipped to the glyph. */
+  .time .d::after {
+    content: attr(data-c);
+    position: absolute;
+    inset: 0;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    -webkit-text-stroke: 0;
+    background: linear-gradient(to bottom, var(--hi) 0, transparent 7%, transparent 92%, var(--lo) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+  }
+  /* Colon: two round glass dots. */
+  .time .colon {
+    position: relative;
+    align-self: stretch;
+    width: calc(var(--dot) / var(--sx));
+    margin: 0 var(--colon-pad);
+  }
+  .time .colon i {
+    position: absolute;
+    left: 0;
+    width: calc(var(--dot) / var(--sx));
+    height: calc(var(--dot) / (var(--sy) * var(--squash)));
+    border-radius: 50%;
+    box-shadow: inset 0 0.25vh 0.3vh var(--hi);
+    /* same glass edge as the digits */
+    filter: url(#soft);
+  }
+  .time .colon i:first-child { top: 28%; background: var(--dot-top); }
+  .time .colon i:last-child { top: 68.4%; background: var(--dot-bottom); }
+</style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <g id="lensFilters"></g>
+    <filter id="soft" x="-5%" y="-5%" width="110%" height="110%" color-interpolation-filters="sRGB">
+      <!-- Rounded corners: blur the shape and cut it again at half height. -->
+      <feGaussianBlur id="softBlur" in="SourceAlpha" stdDeviation="5" result="b"/>
+      <feComponentTransfer in="b" result="m"><feFuncA type="linear" slope="7" intercept="-3"/></feComponentTransfer>
+      <feComposite in="SourceGraphic" in2="m" operator="in" result="glass"/>
+      <!-- Frost: a soft white glow inside the edges, like the iPhone's glass. -->
+      <feGaussianBlur id="glowBlur" in="m" stdDeviation="6" result="mb"/>
+      <feComposite in="m" in2="mb" operator="out" result="glowMask"/>
+      <feFlood id="glowColor" flood-color="#fff" flood-opacity="0.45"/>
+      <feComposite in2="glowMask" operator="in" result="glow"/>
+      <!-- Bright line just inside the edge, a little wider along the top and left. -->
+      <feMorphology id="rimErode" in="m" operator="erode" radius="1.3" result="e"/>
+      <feOffset id="rimShift" in="e" dx="0.5" dy="0.8" result="es"/>
+      <feComposite in="m" in2="es" operator="out" result="ring"/>
+      <feGaussianBlur in="ring" stdDeviation="0.35" result="ringSoft"/>
+      <feFlood id="rimColor" flood-color="#fff" flood-opacity="0.8"/>
+      <feComposite in2="ringSoft" operator="in" result="rimLight"/>
+      <feComposite in="rimLight" in2="m" operator="in" result="rimIn"/>
+      <!-- Hairline: fine soft grey line on the outer contour, darker along bottom and right. -->
+      <feMorphology id="lineDilate" in="m" operator="dilate" radius="1" result="d"/>
+      <feOffset id="lineShift" in="d" dx="0.4" dy="0.5" result="ds"/>
+      <feComposite in="ds" in2="m" operator="out" result="outer"/>
+      <feGaussianBlur in="outer" stdDeviation="0.12" result="outerSoft"/>
+      <feFlood id="lineColor" flood-color="#5a6470" flood-opacity="0.45"/>
+      <feComposite in2="outerSoft" operator="in" result="line"/>
+      <feMerge><feMergeNode in="glass"/><feMergeNode in="glow"/><feMergeNode in="rimIn"/><feMergeNode in="line"/></feMerge>
+    </filter>
+  </svg>
+  <div class="stack">
+    <div class="date" id="date"></div>
+    <div class="time" id="time"></div>
+  </div>
+<script>
+  // ---- Settings ----------------------------------------------------------------------------
+  // Put your own pictures in wallpaper/light.png (day) and wallpaper/dark.png (night).
+  // width/height: the pictures' size in pixels (both the same size).
+  // peak: how far down the picture the clock should rest, from 0 (top) to 1 (bottom),
+  //       e.g. the top of a mountain ridge or the horizon.
+  // ridge: where that point lands on the screen, from 0 (top) to 1 (bottom).
+  const CONFIG = { width: 2853, height: 2007, peak: 0.387, ridge: 0.41,
+                   light: 'wallpaper/light.png', dark: 'wallpaper/dark.png' };
+  {
+    const r = document.documentElement.style;
+    r.setProperty('--ridge', `${CONFIG.ridge * 100}vh`);
+    r.setProperty('--img-h', `calc(100vw * ${CONFIG.height} / ${CONFIG.width})`);
+    r.setProperty('--bg-y', `calc(var(--ridge) - ${CONFIG.peak} * var(--img-h))`);
+    document.body.style.backgroundImage = `url("${CONFIG.light}")`;
+    const dk = matchMedia('(prefers-color-scheme: dark)');
+    const setBg = () => document.body.style.backgroundImage = `url("${dk.matches ? CONFIG.dark : CONFIG.light}")`;
+    dk.addEventListener('change', setBg); setBg();
+  }
+  const timeEl = document.getElementById('time');
+  const dateEl = document.getElementById('date');
+  const dateFmt = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  // Corner radius scales with the clock: blur = --soft x font size.
+  const SOFT = 0.0055;
+  function sizeSoft() {
+    const fs = parseFloat(getComputedStyle(timeEl).fontSize);
+    document.getElementById('softBlur').setAttribute('stdDeviation', (fs * SOFT).toFixed(2));
+    // Edge sizes scale with the clock.
+    const set = (id, attr, v) => document.getElementById(id).setAttribute(attr, typeof v === 'number' ? v.toFixed(2) : v);
+    const rim = Math.max(0.8, fs * 0.0025);            // inner bright line (~1.3 px)
+    set('rimErode', 'radius', rim);
+    set('rimShift', 'dx', rim * 0.35);
+    set('rimShift', 'dy', rim * 0.6);
+    set('glowBlur', 'stdDeviation', fs * 0.007);       // frost glow (~4 px)
+    const line = Math.max(0.35, fs * 0.001);            // outer grey hairline, half as thick (~0.5 px = 1 screen pixel)
+    set('lineDilate', 'radius', line);
+    set('lineShift', 'dx', line * 0.4);
+    set('lineShift', 'dy', line * 0.5);
+    const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+    set('rimColor', 'flood-opacity', dark ? '0.45' : '0.95');
+    set('glowColor', 'flood-opacity', dark ? '0.12' : '0.28');
+    set('lineColor', 'flood-color', dark ? '#000' : '#5a6470');
+    set('lineColor', 'flood-opacity', dark ? '0.4' : '0.55');
+  }
+  window.addEventListener('resize', sizeSoft);
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', sizeSoft);
+  sizeSoft();
+
+  // ---- Liquid Glass lensing ----------------------------------------------------------
+  // Each digit and colon dot gets its own filter. Inside the shape it shows the wallpaper itself
+  // (the same image as the page background, lined up with it), magnified a little and bent near
+  // the edges like a lens, under a light milky tint. The edges (grey hairline, bright inner
+  // rim, faint glow) are drawn on top. Rebuilt only when the digits change (once a minute),
+  // on resize and on light/dark switch, so the page stays idle in between.
+  const IMG = { w: CONFIG.width, h: CONFIG.height, peak: CONFIG.peak, ridge: CONFIG.ridge,
+                light: CONFIG.light, dark: CONFIG.dark };
+  const LENS = { mag: 1.04, band: 0.028, push: 0.09, tintDay: 0.8, tintNight: 0.62 };
+  const NS = 'http://www.w3.org/2000/svg';
+  const lensHolder = document.getElementById('lensFilters');
+  let lensSeq = 0;
+
+  function bgRect() {
+    const vw = innerWidth, vh = innerHeight;
+    let w = vw, h = vw * IMG.h / IMG.w;
+    if (h < vh) { h = vh; w = vh * IMG.w / IMG.h; }
+    return { x: (vw - w) / 2, y: IMG.ridge * vh - IMG.peak * h, w, h };
+  }
+
+  function lensFilter(id, el, P, dark) {
+    const r = el.getBoundingClientRect();
+    const lw = el.offsetWidth || r.width, lh = el.offsetHeight || r.height;
+    const kx = r.width / lw, ky = r.height / lh;          // the clock's transform, per axis
+    const bg = bgRect();
+    // Wallpaper in the element's own (untransformed) coordinates, then magnified about its centre.
+    // WebKit puts the filter's origin at the element's box shifted by its (negative) margins.
+    const cs = getComputedStyle(el), ml = parseFloat(cs.marginLeft) || 0, mt = parseFloat(cs.marginTop) || 0;
+    const ox = r.left - ml * kx, oy = r.top - mt * ky;
+    let x = (bg.x - ox) / kx, y = (bg.y - oy) / ky, w = bg.w / kx, h = bg.h / ky;
+    const cx = lw / 2 + ml, cy = lh / 2 + mt, M = LENS.mag;
+    x = cx + (x - cx) * M; y = cy + (y - cy) * M; w *= M; h *= M;
+    const band = P.fs * LENS.band, push = P.fs * LENS.push;
+    const tint = dark ? LENS.tintNight : LENS.tintDay;
+    const f = n => n.toFixed(2);
+    return `<filter id="${id}" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="${f(P.soft)}" result="b"/>
+      <feComponentTransfer in="b" result="m"><feFuncA type="linear" slope="7" intercept="-3"/></feComponentTransfer>
+      <feImage href="${dark ? IMG.dark : IMG.light}" x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" preserveAspectRatio="none" result="bg"/>
+      <feGaussianBlur in="m" stdDeviation="${f(band)}" result="mb2"/>
+      <feColorMatrix in="mb2" type="matrix" values="0 0 0 1 0  0 0 0 1 0  0 0 0 0 0  0 0 0 0 1" result="hgt"/>
+      <feConvolveMatrix in="hgt" order="3" kernelMatrix="-1 0 1 -2 0 2 -1 0 1" divisor="1" bias="0.5" edgeMode="duplicate" preserveAlpha="true" result="gx"/>
+      <feConvolveMatrix in="hgt" order="3" kernelMatrix="-1 -2 -1 0 0 0 1 2 1" divisor="1" bias="0.5" edgeMode="duplicate" preserveAlpha="true" result="gy"/>
+      <feColorMatrix in="gx" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0 1" result="rx"/>
+      <feColorMatrix in="gy" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 0 1" result="ry"/>
+      <feComposite in="rx" in2="ry" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="dmap"/>
+      <feDisplacementMap in="bg" in2="dmap" scale="${f(push)}" xChannelSelector="R" yChannelSelector="G" result="bent"/>
+      <feComposite in="bent" in2="m" operator="in" result="lens"/>
+      <feComponentTransfer in="SourceGraphic" result="tintA"><feFuncA type="linear" slope="${tint}"/></feComponentTransfer>
+      <feComposite in="tintA" in2="m" operator="in" result="tint"/>
+      <feGaussianBlur in="m" stdDeviation="${f(P.glow)}" result="mb"/>
+      <feComposite in="m" in2="mb" operator="out" result="glowMask"/>
+      <feFlood flood-color="#fff" flood-opacity="${dark ? 0.12 : 0.28}"/>
+      <feComposite in2="glowMask" operator="in" result="glow"/>
+      <feMorphology in="m" operator="erode" radius="${f(P.rim)}" result="e"/>
+      <feOffset in="e" dx="${f(P.rim * 0.35)}" dy="${f(P.rim * 0.6)}" result="es"/>
+      <feComposite in="m" in2="es" operator="out" result="ring"/>
+      <feGaussianBlur in="ring" stdDeviation="0.35" result="ringSoft"/>
+      <feFlood flood-color="#fff" flood-opacity="${dark ? 0.45 : 0.95}"/>
+      <feComposite in2="ringSoft" operator="in" result="rimLight"/>
+      <feComposite in="rimLight" in2="m" operator="in" result="rimIn"/>
+      <feMorphology in="m" operator="dilate" radius="${f(P.line)}" result="d"/>
+      <feOffset in="d" dx="${f(P.line * 0.4)}" dy="${f(P.line * 0.5)}" result="ds"/>
+      <feComposite in="ds" in2="m" operator="out" result="outer"/>
+      <feGaussianBlur in="outer" stdDeviation="0.12" result="outerSoft"/>
+      <feFlood flood-color="${dark ? '#000' : '#5a6470'}" flood-opacity="${dark ? 0.4 : 0.55}"/>
+      <feComposite in2="outerSoft" operator="in" result="line"/>
+      <feMerge><feMergeNode in="lens"/><feMergeNode in="tint"/><feMergeNode in="glow"/><feMergeNode in="rimIn"/><feMergeNode in="line"/></feMerge>
+    </filter>`;
+  }
+
+  function buildLens() {
+    const fs = parseFloat(getComputedStyle(timeEl).fontSize);
+    const P = { fs, soft: fs * SOFT, glow: fs * 0.007, rim: Math.max(0.8, fs * 0.0025), line: Math.max(0.35, fs * 0.001) };
+    const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+    // One filter for the whole clock (digits and dots together), applied to .time itself.
+    const els = [...timeEl.querySelectorAll('.d, .colon i')];
+    els.forEach(el => { el.style.filter = 'none'; });
+    const gen = ++lensSeq;
+    const html = lensFilter(`lens${gen}`, timeEl, P, dark);
+    // Build all filters in an SVG document fragment, then swap them in at once.
+    const tmp = document.createElementNS(NS, 'svg');
+    tmp.innerHTML = html;
+    lensHolder.replaceChildren(...tmp.childNodes);
+    timeEl.style.filter = `url(#lens${gen})`;
+  }
+
+  let lensQueued = false;
+  function queueLens() {
+    if (lensQueued) return;
+    lensQueued = true;
+    setTimeout(() => { lensQueued = false; buildLens(); }, 0);
+  }
+  new MutationObserver(queueLens).observe(timeEl, { childList: true });
+  window.addEventListener('resize', queueLens);
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', queueLens);
+  const timeFmt = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+  let timer;
+
+  function render() {
+    const now = new Date();
+    // en-GB gives "Mon 7 Dec"; strip any comma some engines insert.
+    dateEl.textContent = dateFmt.format(now).replace(',', '');
+    // no leading zero on the hour (8:20, like the iPhone); 24-hour kept.
+    const t = timeFmt.format(now).replace(/^0(?=\d)/, '');
+    if (timeEl.dataset.t !== t) {
+      timeEl.dataset.t = t;
+      timeEl.innerHTML = [...t].map(c => c === ':'
+        ? '<span class="colon"><i></i><i></i></span>'
+        : `<span class="d" data-c="${c}">${c}</span>`).join('');
+      timeEl.setAttribute('aria-label', t);
+    }
+    clearTimeout(timer);
+    const msToNextMinute = 60000 - (now.getSeconds() * 1000 + now.getMilliseconds()) + 50;
+    timer = setTimeout(render, msToNextMinute);
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) render();
+  });
+  render();
+  queueLens();
+</script>
+</body>
+</html>
