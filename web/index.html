@@ -33,7 +33,7 @@
     /* Horizontal stretch of the whole clock; dots stay round. */
     --sx: 1.1125;
     /* Space between neighbouring digits (layout, before --sx; may be negative). */
-    --gap: calc(-1.02vh * var(--k));
+    --gap: calc(-0.35vh * var(--k)); /* keeps a clear gap even between wide digits like 44 */
     /* Final, on-screen dot diameter (round). */
     --dot: calc(2.83vh * var(--k));
     --colon-pad: calc(0.9vh * var(--k)); /* a little more room so the dots never touch a wide 4 */
